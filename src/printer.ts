@@ -992,16 +992,23 @@ const getMultilineGroup = (
   const minIndent = indentSizes.length ? Math.min(...indentSizes) : 0;
 
   return builders.group(
-    lines.map((line, i) => [
-      builders.hardline,
-      printLine(
+    lines.map((line, i) => {
+      const text =
         i === 0
           ? line.trim()
           : line.trim()
             ? line.slice(minIndent).trimEnd()
-            : "",
-      ),
-    ]),
+            : "";
+      const indent = text.search(/\S/u);
+      // Align the whole line rather than printing its indentation as text, so
+      // line breaks inside it (such as in a content block) are relative to it.
+      return indent > 0
+        ? builders.align(text.slice(0, indent), [
+            builders.hardline,
+            printLine(text.slice(indent)),
+          ])
+        : [builders.hardline, printLine(text)];
+    }),
   );
 };
 
