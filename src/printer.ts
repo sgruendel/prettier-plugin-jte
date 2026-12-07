@@ -69,7 +69,13 @@ const printExpression = (node: ExpressionNode): builders.Doc => {
     multiline
       ? [
           prefix,
-          builders.indent(getMultilineGroup(expressionText)),
+          builders.indent(
+            getMultilineGroup(
+              expressionText,
+              undefined,
+              startsOnOwnLine(node.content),
+            ),
+          ),
           builders.hardline,
           "}",
         ]
@@ -366,7 +372,9 @@ const printCode = (
     multiline
       ? [
           "!{",
-          builders.indent(getMultilineGroup(codeText, printLine)),
+          builders.indent(
+            getMultilineGroup(codeText, printLine, startsOnOwnLine(content)),
+          ),
           builders.hardline,
           "}",
         ]
@@ -1022,13 +1030,21 @@ const embedContent = (
   ]);
 };
 
+// Whether the first non-blank line of a code block or expression starts on its
+// own line rather than right after the opening `!{` or `${`.
+const startsOnOwnLine = (content: string): boolean =>
+  /^[^\S\n]*\n/u.test(content);
+
 const getMultilineGroup = (
   content: string,
   printLine: (line: string) => builders.Doc = (line) => line,
+  firstLineIndented = false,
 ): builders.Group => {
   const lines = content.split("\n");
-  const indentSizes = lines
-    .slice(1)
+  // A first line right after the opening delimiter has lost its indentation,
+  // so only the other lines tell the common indentation. A first line of its
+  // own was dedented with the others and keeps their relative indentation.
+  const indentSizes = (firstLineIndented ? lines : lines.slice(1))
     .filter((line) => line.trim())
     .map((line) => line.search(/\S/));
   const minIndent = indentSizes.length ? Math.min(...indentSizes) : 0;
