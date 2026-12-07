@@ -165,6 +165,19 @@ const printTemplateArgument = (
   printChild?: (path: AstPath<Node>) => builders.Doc,
 ): builders.Doc => {
   const value = text.trim();
+  const [head, ...links] = splitMethodChain(value);
+  if (links.length) {
+    return [
+      printTemplateArgument(path, node, head, printChild),
+      builders.indent(
+        links.map((link) => [
+          builders.hardline,
+          printTemplateArgument(path, node, link, printChild),
+        ]),
+      ),
+    ];
+  }
+
   const result: builders.Doc = [];
   let start = 0;
 
@@ -228,6 +241,35 @@ const printTemplateArgument = (
   }
 
   return result;
+};
+
+// Splits a method chain at the line breaks before its `.method(...)` calls,
+// ignoring line breaks inside call arguments and string literals.
+const splitMethodChain = (text: string): string[] => {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    if (char === '"' || char === "'") {
+      i = skipQuotedText(text, i);
+    } else if ("([{".includes(char)) {
+      depth++;
+    } else if (")]}".includes(char)) {
+      depth--;
+    } else if (char === "\n" && depth === 0) {
+      const next = text.slice(i).search(/\S/u);
+      if (next !== NOT_FOUND && text[i + next] === ".") {
+        parts.push(text.slice(start, i).trim());
+        start = i + next;
+        i = start;
+      }
+    }
+  }
+
+  parts.push(text.slice(start).trim());
+  return parts;
 };
 
 const pairUp = (items: builders.Doc[]): builders.Doc[] => {
