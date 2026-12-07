@@ -9,6 +9,12 @@
   );
 }
 
+!{
+  var single = Item.of("A")
+      .withA(x)
+      .withB(y);
+}
+
 <p>
   ${
     Item.of("A")
