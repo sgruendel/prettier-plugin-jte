@@ -1,5 +1,5 @@
 @template.basecoat.sidebar(
-  id="dashboard-sidebar",
+  id = "dashboard-sidebar",
   label = "Dashboard navigation",
   mainAttrs = Map.of("class", "scrollbar"),
   headerAttrs = Map.of("class", "border-b"),

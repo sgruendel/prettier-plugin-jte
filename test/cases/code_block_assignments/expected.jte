@@ -5,12 +5,12 @@
   var block = """
       a=b
       """;
-  var equal = left==right;
-  var different = left!=right;
-  var less = left<=right;
-  var greater = left>=right;
-  count+=1;
-  count>>=1;
+  var equal = left == right;
+  var different = left != right;
+  var less = left <= right;
+  var greater = left >= right;
+  count += 1;
+  count >>= 1;
   // a=b
   /* a=b */ var after = 1;
 }

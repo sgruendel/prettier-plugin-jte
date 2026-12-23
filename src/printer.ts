@@ -1,6 +1,7 @@
 import { AstPath, Doc, Options, Printer } from "prettier";
 import { builders, utils } from "prettier/doc";
 import { type Ast, parseHtml } from "angular-html-parser";
+import { isEscaped, normalizeJavaOperators, skipQuotedText } from "./java";
 import {
   BlockNode,
   CodeNode,
@@ -62,9 +63,12 @@ export const print: Printer<Node>["print"] = (path, _options, printChild) =>
 const printExpression = (node: ExpressionNode): builders.Doc => {
   const prefix = node.unsafe ? "$unsafe{" : "${";
   const multiline = node.content.includes("\n");
-  const expressionText = multiline
-    ? trimBlankEdgeLines(dedentText(node.content, false))
-    : node.content.trim();
+  const expressionText = normalizeJavaOperators(
+    multiline
+      ? trimBlankEdgeLines(dedentText(node.content, false))
+      : node.content.trim(),
+    "expression",
+  );
   const expression = builders.group(
     multiline
       ? [
@@ -125,7 +129,7 @@ const printTemplateDirective = (
   printChild?: (path: AstPath<Node>) => builders.Doc,
 ): builders.Doc => {
   if (node.context === "attribute-value") {
-    return node.originalText;
+    return printAttributeFragment(node);
   }
 
   const match = node.content.match(
@@ -136,7 +140,9 @@ const printTemplateDirective = (
   }
 
   const [, templateName, rawArgs] = match;
-  const args = splitTemplateArguments(rawArgs);
+  const args = splitTemplateArguments(
+    normalizeJavaOperators(rawArgs, "template"),
+  );
   const body =
     args.length === 0
       ? `${templateName}()`
@@ -312,36 +318,6 @@ const findClosingDelimiter = (
   return null;
 };
 
-const skipQuotedText = (text: string, start: number): number => {
-  if (text.startsWith('"""', start)) {
-    for (let i = start + 3; i < text.length; i++) {
-      if (text.startsWith('"""', i) && !isEscaped(text, i)) {
-        return i + 2;
-      }
-    }
-    return text.length;
-  }
-
-  const quote = text[start];
-  for (let i = start + 1; i < text.length; i++) {
-    if (text[i] === "\\") {
-      i++;
-    } else if (text[i] === quote) {
-      return i;
-    }
-  }
-
-  return text.length;
-};
-
-const isEscaped = (text: string, index: number): boolean => {
-  let backslashes = 0;
-  for (let i = index - 1; i >= 0 && text[i] === "\\"; i--) {
-    backslashes++;
-  }
-  return backslashes % 2 === 1;
-};
-
 const printCommentBlock = (node: Node): builders.Doc => {
   const comment = builders.group(node.content, {
     shouldBreak: node.preNewLines > 0,
@@ -363,8 +339,9 @@ const printCode = (
     ([start, end]) =>
       node.nodes[content.slice(start, end + 1)]?.type === "content",
   );
-  const codeText = normalizeCodeAssignments(
+  const codeText = normalizeJavaOperators(
     multiline ? trimBlankEdgeLines(dedentText(content, false)) : content.trim(),
+    "code",
   );
   const printLine = (line: string) =>
     interpolatePlaceholders(path, node, line, printChild);
@@ -392,40 +369,6 @@ const printCode = (
   return preNewLines > 1
     ? builders.group([builders.trim, builders.hardline, code])
     : code;
-};
-
-const normalizeCodeAssignments = (text: string): string => {
-  // Java translates Unicode escapes before recognizing literals and comments.
-  if (/\\u+[0-9a-f]{4}/iu.test(text)) {
-    return text;
-  }
-
-  const parts: string[] = [];
-  let start = 0;
-  const normalize = (code: string) =>
-    code.replace(/(?<![=!<>+\-*/%&|^])[ \t]*=[ \t]*(?!=)/gu, " = ");
-
-  for (let i = 0; i < text.length; i++) {
-    let end: number;
-    if (text[i] === '"' || text[i] === "'") {
-      end = skipQuotedText(text, i) + 1;
-    } else if (text.startsWith("//", i)) {
-      const lineEnd = text.indexOf("\n", i + 2);
-      end = lineEnd === NOT_FOUND ? text.length : lineEnd;
-    } else if (text.startsWith("/*", i)) {
-      const commentEnd = text.indexOf("*/", i + 2);
-      end = commentEnd === NOT_FOUND ? text.length : commentEnd + 2;
-    } else {
-      continue;
-    }
-
-    parts.push(normalize(text.slice(start, i)), text.slice(i, end));
-    start = end;
-    i = end - 1;
-  }
-
-  parts.push(normalize(text.slice(start)));
-  return parts.join("");
 };
 
 const printContent = (
@@ -456,6 +399,40 @@ const printContent = (
     : content;
 };
 
+// Keep attribute fragments atomic. Only the Java inside JTE nodes may
+// change, since the text between them can be literal attribute content.
+const printAttributeFragment = (node: Node): string => {
+  const raw = node.originalText;
+  const kind = node.type === "directive" ? node.keyword : node.type;
+  if (
+    kind === "expression" ||
+    kind === "code" ||
+    kind === "template" ||
+    kind === "if" ||
+    kind === "elseif" ||
+    kind === "for"
+  ) {
+    const delimiter = kind === "expression" || kind === "code" ? "{" : "(";
+    const start = raw.indexOf(delimiter) + 1;
+    const inner = normalizeJavaOperators(raw.slice(start, -1), kind);
+    return raw.slice(0, start) + inner + raw.slice(-1);
+  }
+  if (node.type !== "block") {
+    return raw;
+  }
+
+  const parts = [printAttributeFragment(node.start)];
+  let cursor = node.start.length;
+  for (const [start, end] of findPlaceholders(node.content)) {
+    const child = node.nodes[node.content.slice(start, end + 1)];
+    if (!child) continue;
+    const offset = child.index - node.index;
+    parts.push(raw.slice(cursor, offset), printAttributeFragment(child));
+    cursor = offset + child.length;
+  }
+  return parts.join("") + raw.slice(cursor);
+};
+
 export const embed: Printer<Node>["embed"] = () => {
   return async (
     textToDoc: (text: string, options: Options) => Promise<Doc>,
@@ -471,9 +448,7 @@ export const embed: Printer<Node>["embed"] = () => {
     }
 
     if (node.context) {
-      // Attribute fragments are not HTML documents. Preserve their whitespace
-      // and keep quoted values atomic rather than introducing layout breaks.
-      return node.originalText;
+      return printAttributeFragment(node);
     }
 
     const importOrder = getImportOrder(options);
@@ -764,25 +739,39 @@ const findIgnoredPlaceholders = (content: string): Set<string> => {
     canSelfClose: true,
     allowHtmComponentClosingTags: true,
   });
+  const ignore = (node: Ast.Node) => {
+    const { start, end } = node.sourceSpan;
+    const original = content.slice(start.offset, end.offset);
+    for (const [first, last] of findPlaceholders(original)) {
+      ignored.add(original.slice(first, last + 1));
+    }
+  };
   const visit = (nodes: Ast.Node[]): void => {
-    let ignoreNext = false;
+    let directive: string | undefined;
     for (const node of nodes) {
-      if (node.kind === "comment" && node.value?.trim() === "prettier-ignore") {
-        ignoreNext = true;
-      } else if (node.kind === "text" && !node.value.trim()) {
+      if (node.kind === "text" && !node.value.trim()) continue;
+      if (node.kind === "comment") {
+        directive = node.value?.trim();
         continue;
-      } else if (ignoreNext) {
-        const original = content.slice(
-          node.sourceSpan.start.offset,
-          node.sourceSpan.end.offset,
-        );
-        for (const [start, end] of findPlaceholders(original)) {
-          ignored.add(original.slice(start, end + 1));
-        }
-        ignoreNext = false;
+      }
+
+      if (directive === "prettier-ignore") {
+        ignore(node);
       } else if ("children" in node) {
+        const [command, ...names] = directive?.split(/\s+/u) ?? [];
+        if (
+          command === "prettier-ignore-attribute" &&
+          node.kind === "element"
+        ) {
+          for (const attr of node.attrs) {
+            // The parser encodes xlink:href as :xlink:href internally.
+            const name = attr.keySpan?.toString() ?? attr.name;
+            if (!names.length || names.includes(name)) ignore(attr);
+          }
+        }
         visit(node.children);
       }
+      directive = undefined;
     }
   };
   visit(rootNodes);
@@ -1166,27 +1155,20 @@ const trimBlankEdgeLines = (text: string): string => {
 };
 
 const normalizeDirectiveContent = (node: DirectiveNode): string => {
-  if (["import", "param"].includes(node.keyword)) {
-    return `${node.keyword} ${node.content.slice(node.keyword.length).trim()}`;
+  const { keyword, content } = node;
+  if (keyword === "import" || keyword === "param") {
+    const value = content.slice(keyword.length).trim();
+    return keyword === "param"
+      ? `param ${normalizeJavaOperators(value, keyword)}`
+      : `import ${value}`;
   }
 
-  if (["if", "elseif", "for"].includes(node.keyword)) {
-    const match = node.content.match(/^(\w+)\s*\(([\s\S]*)\)$/);
-    if (match) {
-      return `${match[1]}(${match[2].trim()})`;
-    }
+  if (keyword === "if" || keyword === "elseif" || keyword === "for") {
+    const inner = content.slice(content.indexOf("(") + 1, -1).trim();
+    return `${keyword}(${normalizeJavaOperators(inner, keyword)})`;
   }
 
-  if (node.keyword === "template") {
-    const match = node.content.match(
-      /^(template(?:\.[A-Za-z0-9_]+)+)\(([\s\S]*)\)$/,
-    );
-    if (match && !match[2].includes("\n")) {
-      return `${match[1]}(${match[2].trim()})`;
-    }
-  }
-
-  return node.content;
+  return content;
 };
 
 const splitTemplateArguments = (text: string): string[] => {

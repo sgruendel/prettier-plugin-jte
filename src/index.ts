@@ -1,5 +1,6 @@
 import { Node } from "./jte";
 import { parse } from "./parser";
+import { initializeJava } from "./java";
 import { print, embed, getVisitorKeys } from "./printer";
 import { Parser, Printer, SupportLanguage, SupportOptions } from "prettier";
 
@@ -38,7 +39,11 @@ export const languages: SupportLanguage[] = [
 export const parsers = {
   [PLUGIN_KEY]: {
     astFormat: PLUGIN_KEY,
-    parse,
+    async parse(text, options) {
+      const root = await parse(text, options);
+      await initializeJava();
+      return root;
+    },
     locStart: (node) => node.index,
     locEnd: (node) => node.index + node.length,
   } as Parser<Node>,

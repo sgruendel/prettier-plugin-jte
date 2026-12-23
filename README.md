@@ -19,6 +19,18 @@ It supports:
 - ``@`...` `` content blocks
 - `<%-- ... --%>` comments
 
+The plugin adds spaces around Java binary, assignment, ternary, and lambda operators.
+For example, `@if(page.getDescription()!=null)` becomes `@if(page.getDescription() != null)`,
+and `${count>0?count:-1}` becomes `${count > 0 ? count : -1}`.
+
+The plugin uses [Tree-sitter's Orchard Java grammar](https://github.com/grammar-orchard/tree-sitter-java-orchard)
+to distinguish operators from syntax such as generic type arguments and unary signs.
+The grammar ships with the plugin. No Java installation is required.
+
+The spacing rule leaves a Java fragment unchanged if it cannot be parsed or contains a Unicode
+escape such as `\u00a0`. Java processes these escapes before recognizing strings and comments.
+The rule also skips expressions inside `<script>` and `<style>` bodies.
+
 Imports are sorted alphabetically within groups: other imports, `javax.*` followed by `java.*`, then static imports.
 Blank lines separate these three groups and separate imports from parameters.
 Set `jteImportOrder` to `open-java-format` to order imports like [open-java-format](https://openjavaformat.dev/)

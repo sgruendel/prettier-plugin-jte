@@ -4,6 +4,7 @@ import {
   ContentNode,
   DirectiveKeyword,
   DirectiveNode,
+  findClosingBacktick,
   Node,
   Placeholder,
   RootNode,
@@ -696,19 +697,6 @@ const getPreNewLines = (text: string): number => {
     return 0;
   }
   return text.split("\n").length - 1;
-};
-
-const findClosingBacktick = (text: string, index: number): number | null => {
-  let depth = 1;
-  for (let i = index; i < text.length; i++) {
-    if (text.startsWith("@`", i)) {
-      depth++;
-      i++;
-    } else if (text[i] === "`" && --depth === 0) {
-      return i;
-    }
-  }
-  return null;
 };
 
 const scanBalanced = (text: string, openIndex: number): number | null => {

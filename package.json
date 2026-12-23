@@ -28,7 +28,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "build": "tsc",
+    "build": "node scripts/copy-grammar.cjs && tsc",
     "watch": "npm run build -- --watch",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -37,6 +37,7 @@
   "devDependencies": {
     "@types/node": "^26.6.12",
     "prettier": "^3.10.3",
+    "tree-sitter-java-orchard": "0.5.25",
     "typescript": "^6.0.3",
     "vitest": "^5.1.2"
   },
@@ -44,6 +45,10 @@
     "prettier": "^3.0.0"
   },
   "dependencies": {
-    "angular-html-parser": "^10.13.0"
+    "angular-html-parser": "^10.13.0",
+    "web-tree-sitter": "^0.27.3"
+  },
+  "allowScripts": {
+    "tree-sitter-java-orchard": false
   }
 }
